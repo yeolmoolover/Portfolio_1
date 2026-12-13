@@ -2,7 +2,12 @@ package com.portfolio.floatingtouch
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
+import android.view.accessibility.AccessibilityWindowInfo
 import android.content.res.Configuration
 import android.graphics.Path
 import android.os.Handler
@@ -67,6 +72,72 @@ class FloatingService : AccessibilityService() {
         lastNight = MenuTheme.isNight(this)
         // 이전 버전에서 띄우던 알림표시줄 알림이 남아 있으면 지운다 (알림 기능 삭제됨)
         runCatching { getSystemService(NotificationManager::class.java).cancelAll() }
+        registerScreenReceiver()
+        applySettings()
+        // 재부팅 직후처럼 '앱 전환' 이벤트 없이 서비스가 켜진 경우를 위해
+        // 지금 화면의 앱과 키보드 상태를 직접 확인한다 (창 목록이 늦게 채워질 수 있어 몇 번 반복)
+        resyncSoon("서비스 시작")
+    }
+
+    // ===================== 화면 켜짐/잠금 해제 시 다시 확인 =====================
+
+    private var screenReceiverRegistered = false
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            when (intent?.action) {
+                Intent.ACTION_USER_PRESENT -> resyncSoon("잠금 해제")
+                Intent.ACTION_SCREEN_ON -> resyncSoon("화면 켜짐")
+            }
+        }
+    }
+
+    private fun registerScreenReceiver() {
+        if (screenReceiverRegistered) return
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_USER_PRESENT)
+            addAction(Intent.ACTION_SCREEN_ON)
+        }
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(screenReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("UnspecifiedRegisterReceiverFlag")
+                registerReceiver(screenReceiver, filter)
+            }
+            screenReceiverRegistered = true
+        }
+    }
+
+    private val resyncRunnable = Runnable { resyncFromWindows() }
+    private val resyncDelays = longArrayOf(300L, 1000L, 2500L)
+
+    /** 잠시 뒤 몇 차례에 걸쳐 현재 상태를 다시 확인한다 */
+    private fun resyncSoon(reason: String) {
+        log("다시 확인 ($reason)")
+        handler.removeCallbacks(resyncRunnable)
+        for (d in resyncDelays) handler.postDelayed(resyncRunnable, d)
+    }
+
+    /**
+     * 화면에 떠 있는 창 목록에서 '지금 맨 앞 앱'과 키보드 여부를 직접 읽어
+     * 버튼 표시 상태를 맞춘다. (앱 전환 이벤트를 놓쳤을 때의 보정)
+     */
+    private fun resyncFromWindows() {
+        val list = runCatching { windows }.getOrNull() ?: return
+        checkKeyboard()
+        val apps = list.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+        val top = apps.firstOrNull { it.isActive } ?: apps.firstOrNull { it.isFocused } ?: apps.firstOrNull()
+        val pkg = top?.let { w -> runCatching { w.root?.packageName?.toString() }.getOrNull() }
+        if (pkg == null || pkg == "com.android.systemui" || pkg in imePackages() || pkg == packageName) {
+            applySettings()
+            return
+        }
+        if (pkg != foregroundPackage) {
+            foregroundPackage = pkg
+            log((if (isInTargetApp()) "지정앱 확인  " else "현재 앱  ") + pkg)
+        }
+        handler.removeCallbacks(hideRunnable)
         applySettings()
     }
 
@@ -197,6 +268,10 @@ class FloatingService : AccessibilityService() {
     }
 
     private fun cleanup() {
+        if (screenReceiverRegistered) {
+            runCatching { unregisterReceiver(screenReceiver) }
+            screenReceiverRegistered = false
+        }
         stopTapping()
         stopAuto()
         handler.removeCallbacksAndMessages(null)
