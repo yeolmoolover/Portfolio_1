@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>보호 질감 필터 실험</title>
+<style>
+:root{--bg:#eef0f1;--panel:#fff;--ink:#1b2023;--sub:#5a656b;--line:#d3d9dc;--accent:#0b6b57;--stage:#d9dee0}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Pretendard","Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR",sans-serif;word-break:keep-all}
+header,main{max-width:1240px;margin:0 auto;padding:0 20px}
+header{padding-top:28px;padding-bottom:18px}
+h1{font-size:26px;line-height:1.3;margin:0 0 6px}
+h2{font-size:18px;margin:0 0 4px}
+p{margin:0}
+.sub{color:var(--sub);font-size:15px;max-width:68ch}
+main{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:20px;padding-bottom:48px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:18px}
+.stage{position:relative;background:var(--stage);border-radius:6px;overflow:auto;height:min(62vh,640px);display:flex}
+.stage.drag{outline:3px solid var(--accent);outline-offset:-3px}
+.stack{position:relative;margin:auto;flex:none}
+.stack canvas{display:block}
+.stack canvas+canvas{position:absolute;inset:0}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+.compare{display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;margin-top:12px;font-size:14px;color:var(--sub)}
+input[type=range]{width:100%;accent-color:var(--accent);height:28px;margin:0}
+button,.file{font:inherit;font-size:15px;min-height:44px;padding:8px 14px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+button:hover,.file:hover{border-color:var(--ink)}
+button[aria-pressed=true]{border-color:var(--accent);color:var(--accent);font-weight:700}
+.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700;width:100%}
+.primary:hover{background:#085244}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible,.file:focus-within{outline:3px solid #6fb8a8;outline-offset:2px}
+.file input{position:absolute;opacity:0;width:1px;height:1px}
+fieldset{border:0;padding:0;margin:0 0 18px}
+legend,.lab{font-weight:700;font-size:15px;padding:0;margin-bottom:6px;display:flex;justify-content:space-between;width:100%}
+.types{display:grid;gap:8px}
+.types label{display:block;border:1px solid var(--line);border-radius:6px;padding:10px 12px;cursor:pointer}
+.types label:has(:checked){border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.types input{accent-color:var(--accent);margin:0 6px 0 0}
+.types small{display:block;color:var(--sub);font-size:13px;padding-left:22px}
+.ctl{margin-bottom:16px}
+.side{display:flex;flex-direction:column;gap:20px}
+.stack-btn{display:grid;gap:8px}
+#status{font-size:14px;color:var(--sub);min-height:23px;margin-top:8px}
+.wide{margin-top:20px}
+.tablewrap{overflow-x:auto;margin-top:12px}
+table{border-collapse:collapse;width:100%;font-size:15px;min-width:520px}
+th,td{text-align:left;padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:14px;color:var(--sub)}
+td.n{font-variant-numeric:tabular-nums;white-space:nowrap}
+.note{border-left:0;background:#f4f6f6;border-radius:6px;padding:12px 14px;font-size:14px;margin-top:14px}
+@media(max-width:900px){main{grid-template-columns:minmax(0,1fr)}.stage{height:52vh}}
+</style>
+</head>
+<body>
+<header>
+<h1>보호 질감 필터 실험</h1>
+<p class="sub">그림의 윤곽과 명암을 따라가는 질감을 한 번 씌우고, 압축하거나 지워도 남는지 확인합니다. AI 학습을 실제로 방해하는지는 아직 검증하지 않았습니다.</p>
+</header>
+<main>
+<div>
+  <section class="panel" aria-label="미리보기">
+    <div class="stage" id="stage"><div class="stack" id="stack"><canvas id="cF" role="img" aria-label="필터를 씌운 이미지"></canvas><canvas id="cO" role="img" aria-label="원본 이미지"></canvas></div></div>
+    <div class="compare" id="cmpRow"><span>필터</span><input type="range" id="cmp" min="0" max="100" value="50" aria-label="원본과 필터 비교 위치"><span>원본</span></div>
+    <div class="bar">
+      <label class="file">이미지 열기<input type="file" id="file" accept="image/*"></label>
+      <button id="zoom" aria-pressed="false">실제 크기로 보기</button>
+      <button id="diff" aria-pressed="false">씌운 질감만 보기</button>
+    </div>
+    <p id="status" role="status"></p>
+  </section>
+  <section class="panel wide">
+    <h2>버티는지 검사</h2>
+    <p class="sub">필터를 씌운 이미지를 변형한 뒤, 질감이 얼마나 남았는지 원본과 비교해 계산합니다.</p>
+    <div class="bar"><button id="test">검사하기</button></div>
+    <div class="tablewrap" id="result"></div>
+    <p class="note">질감이 많이 남아도 AI 학습이 막힌다는 뜻은 아닙니다. AI 업스케일러처럼 더 강한 제거 방법은 이 검사에 없습니다.</p>
+  </section>
+</div>
+<aside class="side">
+  <div class="panel">
+    <fieldset><legend>질감</legend><div class="types">
+      <label><input type="radio" name="type" value="line" checked>선 결<small>윤곽을 따라 흐르는 가는 선</small></label>
+      <label><input type="radio" name="type" value="paper">종이결<small>불규칙한 섬유 무늬</small></label>
+      <label><input type="radio" name="type" value="dot">망점<small>명암에 따라 크기가 바뀌는 점</small></label>
+    </div></fieldset>
+    <div class="ctl"><label class="lab" for="amt"><span>강도</span><output id="amtV"></output></label><input type="range" id="amt" min="5" max="100" value="40"></div>
+    <div class="ctl"><label class="lab" for="size"><span>무늬 크기</span><output id="sizeV"></output></label><input type="range" id="size" min="1" max="10" value="4"></div>
+    <div class="stack-btn"><button id="seed">무늬 새로 만들기</button><button id="save" class="primary">PNG로 저장</button></div>
+  </div>
+  <div class="panel"><div class="lab"><span>원본과의 유사도</span><span id="ssim">-</span></div>
+    <p class="sub" style="font-size:14px">100%에 가까울수록 원본과 비슷합니다 (SSIM 기준).</p></div>
+  <p class="sub" style="font-size:14px">이미지는 이 브라우저 안에서만 처리되며 서버로 전송되지 않습니다. 긴 변이 2000px를 넘으면 2000px로 줄이고, 투명한 부분은 흰색으로 채웁니다.</p>
+</aside>
+</main>
+<script>
+const $=id=>document.getElementById(id), MAX=2000;
+let W=0,H=0,O=null,F=null,seed=1,name='sample',tex=null,texKey='',job=0,fit=true,showDiff=false;
+const tick=()=>new Promise(r=>setTimeout(r,20));
+const say=t=>$('status').textContent=t;
+
+/* ---------- 계산 도구 ---------- */
+function rng(a){return()=>{a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function box(src,r){ // 가장자리를 늘려 쓰는 평균 흐림
+  const tmp=new Float32Array(W*H),out=new Float32Array(W*H),k=1/(2*r+1),cx=x=>x<0?0:x>=W?W-1:x,cy=y=>y<0?0:y>=H?H-1:y;
+  for(let y=0;y<H;y++){const o=y*W;let s=0;for(let i=-r;i<=r;i++)s+=src[o+cx(i)];
+    for(let x=0;x<W;x++){tmp[o+x]=s*k;s+=src[o+cx(x+r+1)]-src[o+cx(x-r)]}}
+  const c=new Float64Array(W);
+  for(let i=-r;i<=r;i++){const o=cy(i)*W;for(let x=0;x<W;x++)c[x]+=tmp[o+x]}
+  for(let y=0;y<H;y++){const o=y*W,a=cy(y+r+1)*W,b=cy(y-r)*W;for(let x=0;x<W;x++){out[o+x]=c[x]*k;c[x]+=tmp[a+x]-tmp[b+x]}}
+  return out}
+function blur(src,sigma){const r=Math.max(1,Math.round((Math.sqrt(4*sigma*sigma+1)-1)/2));return box(box(box(src,r),r),r)}
+function normalize(a){let m=0,s=0;for(const v of a)m+=v;m/=a.length;for(const v of a)s+=(v-m)**2;s=Math.sqrt(s/a.length)||1;for(let i=0;i<a.length;i++)a[i]=(a[i]-m)/s;return a}
+function noise(sigma,sd){const r=rng(sd),a=new Float32Array(W*H);for(let i=0;i<a.length;i++)a[i]=r()-.5;return normalize(sigma<.6?a:blur(a,sigma))}
+function luma(d){const a=new Float32Array(W*H);for(let i=0,j=0;i<a.length;i++,j+=4)a[i]=.299*d[j]+.587*d[j+1]+.114*d[j+2];return a}
+
+/* ---------- 질감 ---------- */
+// 방향장을 따라 노이즈를 끌어 선으로 만든다 (line integral convolution)
+function flow(n,c,s,h,steps){
+  const out=new Float32Array(W*H);
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    const i0=y*W+x;let sum=n[i0],cnt=1;
+    for(let dir=-1;dir<=1;dir+=2){let px=x,py=y,vx=c[i0]*dir,vy=s[i0]*dir;
+      for(let k=0;k<steps;k++){px+=vx*h;py+=vy*h;const ix=px+.5|0,iy=py+.5|0;
+        if(px<0||py<0||ix>=W||iy>=H)break;
+        const i=iy*W+ix;sum+=n[i];cnt++;let a=c[i],b=s[i];if(a*vx+b*vy<0){a=-a;b=-b}vx=a;vy=b}}
+    out[i0]=sum/Math.sqrt(cnt)}
+  return out}
+const period=()=>Math.max(3,Math.max(W,H)/1000*(3+$('size').value*1.5));
+function makeTexture(type,L){
+  const p=period(),N=W*H,c=new Float32Array(N),s=new Float32Array(N);let t;
+  if(type==='dot'){
+    const wx=noise(p*2.5,seed+1),wy=noise(p*2.5,seed+2),k=2*Math.PI/p,ca=Math.cos(.6),sa=Math.sin(.6);t=new Float32Array(N);
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=y*W+x,X=x+wx[i]*p*.35,Y=y+wy[i]*p*.35;
+      const v=(Math.cos(k*(X*ca+Y*sa))+Math.cos(k*(Y*ca-X*sa)))/2;t[i]=-Math.tanh(3*(v-(L[i]/255-.5)*1.1))}
+  }else{
+    const swirl=noise(Math.max(W,H)/(type==='line'?14:40),seed+3);
+    if(type==='line'){
+      const xx=new Float32Array(N),yy=new Float32Array(N),xy=new Float32Array(N),S=blur(L,Math.max(1,p/5));
+      for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const i=y*W+x,gx=S[i+1]-S[i-1],gy=S[i+W]-S[i-W];xx[i]=gx*gx;yy[i]=gy*gy;xy[i]=gx*gy}
+      const A=blur(xx,p),B=blur(yy,p),C=blur(xy,p);
+      for(let i=0;i<N;i++){ // 평평한 곳은 완만하게 흐르는 기본 방향을 쓴다
+        const b=2*(.7+swirl[i]*.5),a=.5*Math.atan2(2*C[i]-1.5*Math.sin(b),A[i]-B[i]-1.5*Math.cos(b))+Math.PI/2;c[i]=Math.cos(a);s[i]=Math.sin(a)}
+      t=flow(noise(p/5,seed),c,s,Math.max(1,p/4),10);
+    }else{
+      for(let i=0;i<N;i++){const a=swirl[i]*2.2;c[i]=Math.cos(a);s[i]=Math.sin(a)}
+      t=normalize(flow(noise(p/6,seed),c,s,Math.max(1,p/5),6));const g=noise(p/3,seed+4);for(let i=0;i<N;i++)t[i]+=g[i]*.6;
+    }
+  }
+  const low=blur(t,p*2);for(let i=0;i<N;i++)t[i]-=low[i];normalize(t);
+  // 복잡한 곳은 강하게, 아주 밝거나 어두운 곳은 약하게
+  const m=blur(L,p),sq=new Float32Array(N);for(let i=0;i<N;i++)sq[i]=(L[i]-m[i])**2;const v=blur(sq,p);
+  for(let i=0;i<N;i++){const l=L[i]/255;t[i]=Math.max(-2.2,Math.min(2.2,t[i]))*(.6+.4*Math.min(1,Math.sqrt(Math.max(0,v[i]))/18))*Math.max(.4,Math.min(1,5*l*(1-l)))}
+  return t}
+
+/* ---------- 측정 ---------- */
+function ssim(a,b){let tot=0,n=0;const C1=6.5025,C2=58.5225;
+  for(let y=0;y+8<=H;y+=4)for(let x=0;x+8<=W;x+=4){let ma=0,mb=0,aa=0,bb=0,ab=0;
+    for(let j=0;j<8;j++)for(let i=0;i<8;i++){const k=(y+j)*W+x+i,p=a[k],q=b[k];ma+=p;mb+=q;aa+=p*p;bb+=q*q;ab+=p*q}
+    ma/=64;mb/=64;aa=aa/64-ma*ma;bb=bb/64-mb*mb;ab=ab/64-ma*mb;
+    tot+=(2*ma*mb+C1)*(2*ab+C2)/((ma*ma+mb*mb+C1)*(aa+bb+C2));n++}
+  return n?tot/n:1}
+// 변형 후에도 처음 질감과 같은 모양이 남은 비율
+function remain(o,f,to,tf){let a=0,b=0;for(let i=0;i<o.length;i++){const d=f[i]-o[i];a+=d*(tf[i]-to[i]);b+=d*d}return b?Math.max(0,Math.min(1,a/b)):0}
+function canvasOf(d,w=W,h=H){const c=document.createElement('canvas');c.width=w;c.height=h;if(d)c.getContext('2d').putImageData(d,0,0);return c}
+async function jpeg(c,q){const b=await new Promise(r=>c.toBlob(r,'image/jpeg',q)),u=URL.createObjectURL(b),im=new Image();im.src=u;await im.decode();const o=canvasOf(null,c.width,c.height);o.getContext('2d').drawImage(im,0,0);URL.revokeObjectURL(u);return o}
+function scale(c,w,h){const o=canvasOf(null,w,h),x=o.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(c,0,0,w,h);return o}
+const shrink=(c,k)=>scale(c,Math.max(1,Math.round(W*k)),Math.max(1,Math.round(H*k)));
+const read=c=>luma(c.getContext('2d').getImageData(0,0,W,H).data);
+function guided(I){ // 윤곽은 남기고 잔무늬만 지우는 필터
+  const r=Math.max(2,Math.round(period()/2)+1),e=400,m=box(I,r),q=new Float32Array(I.length);for(let i=0;i<I.length;i++)q[i]=I[i]*I[i];
+  const v=box(q,r),a=new Float32Array(I.length),b=new Float32Array(I.length);
+  for(let i=0;i<I.length;i++){const k=Math.max(0,v[i]-m[i]*m[i]);a[i]=k/(k+e);b[i]=m[i]*(1-a[i])}
+  const A=box(a,r),B=box(b,r),o=new Float32Array(I.length);for(let i=0;i<I.length;i++)o[i]=A[i]*I[i]+B[i];return o}
+const TESTS=[
+ ['강한 JPEG 압축','품질 50%',async d=>read(await jpeg(canvasOf(d),.5))],
+ ['절반으로 줄였다 다시 확대','',async d=>read(scale(shrink(canvasOf(d),.5),W,H))],
+ ['SNS에 올린 상황','60%로 축소 후 압축',async d=>read(scale(await jpeg(shrink(canvasOf(d),.6),.6),W,H))],
+ ['흐리게','무늬 크기에 맞춤',async d=>blur(luma(d.data),period()/4)],
+ ['무늬 지우기 시도','윤곽은 남기는 노이즈 제거',async d=>guided(luma(d.data))]];
+
+/* ---------- 화면 ---------- */
+function layout(){const st=$('stage'),k=fit?Math.min(1,st.clientWidth/W,st.clientHeight/H):1;for(const c of[$('cO'),$('cF')]){c.style.width=W*k+'px';c.style.height=H*k+'px'}}
+function clip(){$('cO').style.clipPath=`inset(0 0 0 ${$('cmp').value}%)`;$('cO').style.visibility=showDiff?'hidden':'';$('cmpRow').style.visibility=showDiff?'hidden':''}
+function paint(){
+  let d=F;if(showDiff){d=new ImageData(W,H);for(let i=0;i<d.data.length;i+=4){for(let k=0;k<3;k++)d.data[i+k]=128+(F.data[i+k]-O.data[i+k])*4;d.data[i+3]=255}}
+  $('cF').getContext('2d').putImageData(d,0,0);clip()}
+function labels(){$('amtV').textContent=$('amt').value;$('sizeV').textContent=$('size').value}
+async function apply(){
+  const me=++job;labels();$('result').innerHTML='';$('test').disabled=$('save').disabled=true;say('질감을 씌우는 중입니다.');await tick();if(me!==job)return;
+  const t0=performance.now(),L=luma(O.data),type=document.querySelector('[name=type]:checked').value,key=[type,$('size').value,seed].join();
+  if(key!==texKey){tex=makeTexture(type,L);texKey=key}
+  const g=$('amt').value*.2;F=new ImageData(new Uint8ClampedArray(O.data),W,H);
+  for(let i=0,j=0;i<tex.length;i++,j+=4){const v=tex[i]*g;F.data[j]=O.data[j]+v;F.data[j+1]=O.data[j+1]+v;F.data[j+2]=O.data[j+2]+v}
+  paint();$('ssim').textContent=(ssim(L,luma(F.data))*100).toFixed(1)+'%';
+  $('test').disabled=$('save').disabled=false;say(`${W} × ${H}px, ${((performance.now()-t0)/1000).toFixed(1)}초 걸렸습니다.`)}
+let timer;const later=()=>{labels();job++;$('result').innerHTML='';$('test').disabled=$('save').disabled=true;clearTimeout(timer);timer=setTimeout(apply,200)};
+function load(src,w,h,n){
+  const k=Math.min(1,MAX/Math.max(w,h));W=Math.max(1,Math.round(w*k));H=Math.max(1,Math.round(h*k));name=n;texKey='';
+  const c=$('cO');for(const e of[c,$('cF')]){e.width=W;e.height=H}
+  const x=c.getContext('2d',{willReadFrequently:true});x.fillStyle='#fff';x.fillRect(0,0,W,H);x.imageSmoothingQuality='high';x.drawImage(src,0,0,W,H);
+  O=x.getImageData(0,0,W,H);seed=Math.random()*1e9|0;layout();return apply()}
+async function open(f){
+  if(!f)return;const u=URL.createObjectURL(f),im=new Image();im.src=u;
+  try{await im.decode()}catch{say('이 파일은 열 수 없습니다. JPG, PNG, WebP 이미지를 골라 주세요.');URL.revokeObjectURL(u);return}
+  if(Math.min(im.naturalWidth,im.naturalHeight)<64)say('이미지가 너무 작습니다. 짧은 변이 64px 이상이어야 합니다.');
+  else await load(im,im.naturalWidth,im.naturalHeight,f.name.replace(/\.[^.]+$/,''));
+  URL.revokeObjectURL(u)}
+function sample(){ // 이미지를 올리기 전 보여 줄 예시 그림
+  const c=canvasOf(null,1200,800),x=c.getContext('2d');let g=x.createLinearGradient(0,0,0,560);g.addColorStop(0,'#3f6f8f');g.addColorStop(1,'#f0c9a0');x.fillStyle=g;x.fillRect(0,0,1200,800);
+  x.fillStyle='#f7e6c4';x.beginPath();x.arc(840,300,90,0,7);x.fill();
+  [['#8a7f93',430,90,170],['#5d6680',520,70,120],['#35485a',620,45,85]].forEach(([col,y,a,l],n)=>{x.fillStyle=col;x.beginPath();x.moveTo(0,800);for(let i=0;i<=1200;i+=4)x.lineTo(i,y+Math.sin(i/l+n*2)*a*.6+Math.sin(i/l*2.3+n)*a*.3);x.lineTo(1200,800);x.fill()});
+  for(let i=0;i<9;i++){const X=70+i*135,Y=690+(i%3)*28,s=60+(i*37%50);x.fillStyle=i%2?'#1e3038':'#28434a';x.beginPath();x.moveTo(X,Y-s*2);x.lineTo(X+s*.6,Y);x.lineTo(X-s*.6,Y);x.fill()}
+  return load(c,1200,800,'sample')}
+async function runTests(){
+  const me=job,o=luma(O.data),f=luma(F.data);let h='<table><thead><tr><th>변형</th><th>남은 질감</th><th>변형 후 원본과의 유사도</th></tr></thead><tbody>';$('test').disabled=true;
+  for(const[n,sub,fn]of TESTS){say(`검사 중: ${n}`);await tick();const a=await fn(O),b=await fn(F);if(me!==job)return;
+    const r=remain(o,f,a,b),w=r>=.6?'많이 남음':r>=.3?'일부 남음':'거의 지워짐';
+    h+=`<tr><td>${n}${sub?`<br><small style="color:var(--sub)">${sub}</small>`:''}</td><td class="n"><b>${Math.round(r*100)}%</b> ${w}</td><td class="n">${(ssim(o,b)*100).toFixed(1)}%</td></tr>`}
+  $('result').innerHTML=h+'</tbody></table>';$('test').disabled=false;say('검사를 마쳤습니다.')}
+
+$('file').onchange=e=>{open(e.target.files[0]);e.target.value=''};
+$('cmp').oninput=clip;$('amt').oninput=$('size').oninput=later;
+document.querySelectorAll('[name=type]').forEach(r=>r.onchange=later);
+$('seed').onclick=()=>{seed=Math.random()*1e9|0;later()};
+$('zoom').onclick=e=>{fit=!fit;e.currentTarget.setAttribute('aria-pressed',!fit);layout()};
+$('diff').onclick=e=>{showDiff=!showDiff;e.currentTarget.setAttribute('aria-pressed',showDiff);if(F)paint()};
+$('test').onclick=runTests;
+$('save').onclick=()=>canvasOf(F).toBlob(b=>{const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name+'_texture.png';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)},'image/png');
+const st=$('stage');addEventListener('dragover',e=>{e.preventDefault();st.classList.add('drag')});
+addEventListener('dragleave',e=>{if(!e.relatedTarget)st.classList.remove('drag')});
+addEventListener('drop',e=>{e.preventDefault();st.classList.remove('drag');open(e.dataTransfer.files[0])});
+addEventListener('resize',()=>W&&layout());
+sample();
+</script>
+</body>
+</html>
